@@ -1,0 +1,153 @@
+-- Place in StarterPlayerScripts as a LocalScript
+
+local TweenService = game:GetService("TweenService")
+local Players = game:GetService("Players")
+
+local player = Players.LocalPlayer
+local character = player.Character or player.CharacterAdded:Wait()
+local hrp = character:WaitForChild("HumanoidRootPart")
+local humanoid = character:WaitForChild("Humanoid")
+
+-- GUI setup
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "CandyTweenGUI"
+screenGui.ResetOnSpawn = false
+screenGui.Parent = player:WaitForChild("PlayerGui")
+
+local function createButton(name, position)
+    local button = Instance.new("TextButton")
+    button.Name = name
+    button.Text = name
+    button.Size = UDim2.new(0, 100, 0, 50)
+    button.Position = position
+    button.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+    button.TextColor3 = Color3.fromRGB(255, 255, 255)
+    button.Parent = screenGui
+    return button
+end
+
+local startButton = createButton("Start", UDim2.new(0, 20, 0, 20))
+local stopButton = createButton("Stop", UDim2.new(0, 20, 0, 80))
+local destroyButton = createButton("Destroy", UDim2.new(0, 20, 0, 140))
+
+-- Counter GUI
+local counterLabel = Instance.new("TextLabel")
+counterLabel.Size = UDim2.new(0, 100, 0, 50)
+counterLabel.Position = UDim2.new(0, 20, 0, 200)
+counterLabel.BackgroundColor3 = Color3.fromRGB(30,30,30)
+counterLabel.TextColor3 = Color3.fromRGB(255,255,255)
+counterLabel.Text = "0"
+counterLabel.Parent = screenGui
+
+-- Tweening variables
+local running = false
+local tweenSpeed = 0.1 -- seconds per candy
+local visitedCount = 0
+local fixedY = hrp.Position.Y -- lock Y-axis to prevent fling
+
+-- ESP highlight
+local function highlightPart(part)
+    local box = Instance.new("SelectionBox")
+    box.Adornee = part
+    box.LineThickness = 0.05
+    box.Color3 = Color3.fromRGB(255, 0, 0)
+    box.SurfaceTransparency = 0.5
+    box.Parent = part
+    return box
+end
+
+-- Tween to candy safely while sitting
+local function tweenToCandy(candyPart)
+    humanoid.Sit = true -- sit while moving
+    local box = highlightPart(candyPart)
+    local tweenInfo = TweenInfo.new(tweenSpeed, Enum.EasingStyle.Linear)
+    
+    -- Keep fixed Y-axis
+    local targetPosition = Vector3.new(
+        candyPart.Position.X,
+        fixedY, -- fixed Y to prevent fling
+        candyPart.Position.Z
+    )
+    
+    local targetCFrame = CFrame.new(targetPosition)
+    
+    local tween = TweenService:Create(hrp, tweenInfo, {CFrame = targetCFrame})
+    tween:Play()
+    tween.Completed:Wait()
+    
+    box:Destroy()
+    visitedCount = visitedCount + 1
+    counterLabel.Text = tostring(visitedCount)
+    
+    task.wait(0.1) -- short delay between candies
+end
+
+-- Get candy parts specifically
+local function getCandyParts()
+    local parts = {}
+
+    local pickupsFolder = workspace:FindFirstChild("CandyPickups")
+    if pickupsFolder then
+        for _, candy in ipairs(pickupsFolder:GetChildren()) do
+            if candy:IsA("BasePart") then
+                table.insert(parts, candy)
+            elseif candy:IsA("Model") then
+                local mainPart = candy:FindFirstChildWhichIsA("BasePart")
+                if mainPart then
+                    table.insert(parts, mainPart)
+                end
+            end
+        end
+        if #parts > 0 then return parts end
+    end
+
+    local spawnsFolder = workspace:FindFirstChild("CandySpawns")
+    if spawnsFolder then
+        for _, candy in ipairs(spawnsFolder:GetChildren()) do
+            if candy:IsA("BasePart") then
+                table.insert(parts, candy)
+            elseif candy:IsA("Model") then
+                local mainPart = candy:FindFirstChildWhichIsA("BasePart")
+                if mainPart then
+                    table.insert(parts, mainPart)
+                end
+            end
+        end
+    end
+
+    return parts
+end
+
+-- Start tweening loop
+local function startTweening()
+    if running then return end
+    running = true
+    spawn(function()
+        while running do
+            local candies = getCandyParts()
+            if #candies == 0 then
+                task.wait(1) -- retry if no candies
+            else
+                for _, candyPart in ipairs(candies) do
+                    if not running then break end
+                    if candyPart and hrp then
+                        tweenToCandy(candyPart)
+                    end
+                end
+            end
+        end
+    end)
+end
+
+local function stopTweening()
+    running = false
+    humanoid.Sit = false -- stand back up when stopping
+end
+
+-- Button connections
+startButton.MouseButton1Click:Connect(startTweening)
+stopButton.MouseButton1Click:Connect(stopTweening)
+destroyButton.MouseButton1Click:Connect(function()
+    stopTweening()
+    screenGui:Destroy()
+end)
